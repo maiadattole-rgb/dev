@@ -1,0 +1,19 @@
+@bot.event
+async def on_command_error(ctx, error):
+    if isinstance(error, commands.MissingPermissions):
+        await ctx.send("❌ No tienes permisos para usar este comando")
+    elif isinstance(error, commands.MissingRequiredArgument):
+        await ctx.send("❌ Faltan argumentos. Usa `!ayuda` para ver cómo usar el comando")
+    elif isinstance(error, commands.CommandNotFound):
+        pass
+    else:
+        print(f'Error: {error}')
+
+# Iniciar el bot
+if __name__ == "__main__":
+    TOKEN = os.getenv('DISCORD_TOKEN')
+    if TOKEN:
+        bot.run(TOKEN)
+    else:
+        print("❌ ERROR: No se encontró el token de Discord")
+        print("Asegúrate de configurar la variable de entorno DISCORD_TOKEN")

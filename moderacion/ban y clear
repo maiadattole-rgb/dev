@@ -1,0 +1,39 @@
+@bot.command(name='ban')
+@commands.has_permissions(ban_members=True)
+async def ban(ctx, miembro: discord.Member, *, razon=None):
+    """Banea a un miembro del servidor"""
+    if miembro == ctx.author:
+        await ctx.send("❌ No puedes banearte a ti mismo")
+        return
+    
+    if miembro.top_role >= ctx.author.top_role:
+        await ctx.send("❌ No puedes banear a alguien con un rol igual o superior al tuyo")
+        return
+    
+    razon = razon or "No se especificó razón"
+    
+    try:
+        await miembro.ban(reason=razon)
+        embed = discord.Embed(
+            title="🔨 Usuario Baneado",
+            description=f"{miembro.mention} ha sido baneado",
+            color=discord.Color.red()
+        )
+        embed.add_field(name="Razón", value=razon, inline=False)
+        embed.add_field(name="Moderador", value=ctx.author.mention, inline=False)
+        await ctx.send(embed=embed)
+    except:
+        await ctx.send("❌ No pude banear a ese usuario")
+
+@bot.command(name='clear')
+@commands.has_permissions(manage_messages=True)
+async def clear(ctx, cantidad: int):
+    """Borra mensajes del canal (máximo 100)"""
+    if cantidad > 100:
+        await ctx.send("❌ Solo puedo borrar hasta 100 mensajes a la vez")
+        return
+    
+    await ctx.channel.purge(limit=cantidad + 1)
+    msg = await ctx.send(f"🗑️ Se borraron {cantidad} mensajes")
+    await asyncio.sleep(3)
+    await msg.delete()

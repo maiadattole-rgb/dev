@@ -1,0 +1,106 @@
+@bot.command(name='addcard')
+async def add_card(ctx, rareza: str, nombre: str, personaje: str, serie: str, emoji: str = "🎴", imagen_url: str = None):
+    """
+    [ADMIN/ROLES AUTORIZADOS] Agrega una nueva carta al sistema
+    Uso: /addcard [rareza] [nombre] [personaje] [serie] [emoji] [imagen_url]
+    Ejemplo: /addcard legendario "Wonhee Queen" "Wonhee" "ILLIT" "🌟" https://i.imgur.com/ejemplo.png
+    """
+    # Verificar si el usuario tiene permiso
+    if not drop_system.is_user_authorized(ctx.author):
+        await ctx.send("❌ No tienes permiso para usar este comando. Necesitas ser administrador o tener un rol autorizado.")
+        return
+    
+    success, result = drop_system.add_card_template(rareza, nombre, personaje, serie, emoji, imagen_url)
+    
+    if success:
+        embed = discord.Embed(
+            title="✅ Carta Agregada",
+            color=discord.Color.green()
+        )
+        embed.add_field(name="Nombre", value=result['nombre'], inline=True)
+        embed.add_field(name="Personaje", value=result['personaje'], inline=True)
+        embed.add_field(name="Serie", value=result['serie'], inline=True)
+        embed.add_field(name="Rareza", value=rareza.upper(), inline=True)
+        embed.add_field(name="Emoji", value=emoji, inline=True)
+        
+        if result.get('imagen_url'):
+            embed.set_image(url=result['imagen_url'])
+            embed.add_field(name="🖼️ Imagen", value="✅ Agregada", inline=True)
+        
+        await ctx.send(embed=embed)
+    else:
+        await ctx.send(f"❌ Error: {result}")
+
+@bot.command(name='removecard')
+async def remove_card(ctx, rareza: str, index: int):
+    """
+    [ADMIN/ROLES AUTORIZADOS] Elimina una carta del sistema
+    Uso: /removecard [rareza] [índice]
+    Ejemplo: /removecard legendario 0
+    Usa /listcards para ver los índices
+    """
+    if not drop_system.is_user_authorized(ctx.author):
+        await ctx.send("❌ No tienes permiso para usar este comando. Necesitas ser administrador o tener un rol autorizado.")
+        return
+    
+    success, result = drop_system.remove_card_template(rareza, index)
+    
+    if success:
+        await ctx.send(f"✅ Carta eliminada: **{result['nombre']}** ({rareza})")
+    else:
+        await ctx.send(f"❌ Error: {result}")
+
+@bot.command(name='listcards')
+async def list_cards(ctx, rareza: str = None):
+    """
+    Lista todas las cartas disponibles
+    Uso: !listcards [rareza opcional]
+    Ejemplo: !listcards legendario
+    """
+    cards_dict = drop_system.list_card_templates(rareza)
+    
+    if not cards_dict or all(not cards for cards in cards_dict.values()):
+        await ctx.send("❌ No hay cartas en el sistema todavía")
+        return
+    
+    embed = discord.Embed(
+        title="📋 Lista de Cartas Disponibles",
+        color=discord.Color.blue()
+    )
+    
+    for rarity, cards in cards_dict.items():
+        if cards:
+            cards_text = ""
+            for i, card in enumerate(cards):
+                cards_text += f"`{i}.` {card['emoji']} **{card['nombre']}** - {card['personaje']} ({card['serie']})\n"
+            
+            embed.add_field(
+                name=f"{rarity.upper()} ({len(cards)} cartas)",
+                value=cards_text if cards_text else "Sin cartas",
+                inline=False
+            )
+    
+    await ctx.send(embed=embed)
+
+@bot.command(name='cardcount')
+async def card_count(ctx):
+    """Muestra el total de cartas por rareza"""
+    embed = discord.Embed(
+        title="📊 Estadísticas del Sistema de Cartas",
+        color=discord.Color.blue()
+    )
+    
+    total = 0
+    for rarity in ["comun", "raro", "epico", "legendario", "mitico"]:
+        count = len(drop_system.cards.get(rarity, []))
+        total += count
+        if count > 0:
+            emoji = drop_system.cards[rarity][0].get('emoji', '🎴')
+            embed.add_field(
+                name=f"{emoji} {rarity.upper()}",
+                value=f"{count} cartas",
+                inline=True
+            )
+    
+    embed.description = f"**Total de cartas en el sistema: {total}**"
+    await ctx.send(embed=embed)

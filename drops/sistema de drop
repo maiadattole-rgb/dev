@@ -1,0 +1,209 @@
+class DropSystem:
+    def __init__(self):
+        self.user_inventory = {}
+        self.user_cooldowns = {}
+        self.cards = {}
+        self.authorized_roles = {}  # {guild_id: [role_ids]}
+        self.load_data()
+        
+        # Si no hay cartas guardadas, crear algunas por defecto
+        if not self.cards:
+            self.cards = {
+                "1B": [
+                    {"nombre": "Carta Común #1", "personaje": "Personaje A", "serie": "Serie 1", "emoji": "🎴"},
+                    {"nombre": "Carta Común #2", "personaje": "Personaje B", "serie": "Serie 1", "emoji": "🎴"},
+                ],
+                "2B": [
+                    {"nombre": "Carta Rara #1", "personaje": "Idol A", "serie": "K-pop", "emoji": "💎"},
+                ],
+                "3B": [
+                    {"nombre": "Carta Épica #1", "personaje": "Star A", "serie": "Especial", "emoji": "⭐"},
+                ]
+            }
+            self.save_cards()
+        
+        self.drop_rates = {
+            "1B": 60,
+            "2B": 30,
+            "3B": 10
+        }
+        
+        self.rarity_colors = {
+            "1B": discord.Color.light_pink(),
+            "2B": discord.Color.light_pink(),
+            "3B": discord.Color.light_pink()
+        }
+    
+    def get_random_card(self):
+        rand = random.randint(1, 100)
+        
+        if rand <= self.drop_rates["3B"]:
+            rarity = "3B"
+        elif rand <= self.drop_rates["3B"] + self.drop_rates["2B"]:
+            rarity = "2B"
+        else rand <= 100 - self.drop_rates["1B"]:
+            rarity = "1B"
+        
+        # Si no hay cartas de esa rareza, intentar otra
+        if not self.cards.get(rarity):
+            rarity = "1B"
+            if not self.cards.get(rarity):
+                return None
+        
+        card = random.choice(self.cards[rarity]).copy()
+        card["1B"] = rarity
+        card["id"] = f"{rarity}_{random.randint(1000, 9999)}"
+        return card
+    
+    def add_card_to_inventory(self, user_id, card):
+        user_id = str(user_id)
+        if user_id not in self.user_inventory:
+            self.user_inventory[user_id] = []
+        self.user_inventory[user_id].append(card)
+        self.save_data()
+    
+    def get_user_inventory(self, user_id):
+        user_id = str(user_id)
+        return self.user_inventory.get(user_id, [])
+    
+    def check_cooldown(self, user_id):
+        user_id = str(user_id)
+        if user_id not in self.user_cooldowns:
+            return True, 0
+        
+        last_drop = datetime.fromisoformat(self.user_cooldowns[user_id])
+        cooldown_time = timedelta(hours=1)
+        time_passed = datetime.now() - last_drop
+        
+        if time_passed >= cooldown_time:
+            return True, 0
+        else:
+            remaining = cooldown_time - time_passed
+            return False, remaining
+    
+    def set_cooldown(self, user_id):
+        user_id = str(user_id)
+        self.user_cooldowns[user_id] = datetime.now().isoformat()
+        self.save_data()
+    
+    def add_card_template(self, rareza, name, idol, group, emoji="<:ButterflyRARITY:1472830833814671512>
+", imagen_url=None):
+        """Agrega una nueva carta plantilla al sistema"""
+        rareza = rareza.lower()
+        if rareza not in ["1B", "2B", "3B"]:
+            return False, "Rareza inválida. Usa: 1B, 2B, 3B"
+        
+        if rareza not in self.cards:
+            self.cards[rareza] = []
+        
+        new_card = {
+            "name": name,
+            "idol": idol,
+            "group": group,
+            "emoji": emoji,
+            "imagen_url": imagen_url
+        }
+        
+        self.cards[rareza].append(new_card)
+        self.save_cards()
+        return True, new_card
+    
+    def remove_card_template(self, rareza, index):
+        """Elimina una carta plantilla del sistema"""
+        rareza = rareza.lower()
+        if rareza not in self.cards:
+            return False, "Rareza no encontrada"
+        
+        if index < 0 or index >= len(self.cards[rareza]):
+            return False, "Índice inválido"
+        
+        removed_card = self.cards[rareza].pop(index)
+        self.save_cards()
+        return True, removed_card
+    
+    def list_card_templates(self, rareza=None):
+        """Lista todas las cartas plantilla"""
+        if rareza:
+            rareza = rareza.lower()
+            return {rareza: self.cards.get(rareza, [])}
+        return self.cards
+    
+    def save_data(self):
+        data = {
+            "inventories": self.user_inventory,
+            "cooldowns": self.user_cooldowns,
+            "authorized_roles": self.authorized_roles
+        }
+        with open("drop_data.json", "w", encoding='utf-8') as f:
+            json.dump(data, f, indent=4, ensure_ascii=False)
+    
+    def save_cards(self):
+        """Guarda las cartas plantilla"""
+        with open("cards_database.json", "w", encoding='utf-8') as f:
+            json.dump(self.cards, f, indent=4, ensure_ascii=False)
+    
+    def load_data(self):
+        # Cargar inventarios y cooldowns
+        if os.path.exists("drop_data.json"):
+            try:
+                with open("drop_data.json", "r", encoding='utf-8') as f:
+                    data = json.load(f)
+                    self.user_inventory = data.get("inventories", {})
+                    self.user_cooldowns = data.get("cooldowns", {})
+                    self.authorized_roles = data.get("authorized_roles", {})
+            except:
+                pass
+        
+        # Cargar cartas plantilla
+        if os.path.exists("cards_database.json"):
+            try:
+                with open("cards_database.json", "r", encoding='utf-8') as f:
+                    self.cards = json.load(f)
+            except:
+                pass
+    
+    def add_authorized_role(self, guild_id, role_id):
+        """Agrega un rol autorizado para gestionar cartas"""
+        guild_id = str(guild_id)
+        role_id = str(role_id)
+        
+        if guild_id not in self.authorized_roles:
+            self.authorized_roles[guild_id] = []
+        
+        if role_id not in self.authorized_roles[guild_id]:
+            self.authorized_roles[guild_id].append(role_id)
+            self.save_data()
+            return True
+        return False
+    
+    def remove_authorized_role(self, guild_id, role_id):
+        """Elimina un rol autorizado"""
+        guild_id = str(guild_id)
+        role_id = str(role_id)
+        
+        if guild_id in self.authorized_roles and role_id in self.authorized_roles[guild_id]:
+            self.authorized_roles[guild_id].remove(role_id)
+            self.save_data()
+            return True
+        return False
+    
+    def get_authorized_roles(self, guild_id):
+        """Obtiene los roles autorizados de un servidor"""
+        guild_id = str(guild_id)
+        return self.authorized_roles.get(guild_id, [])
+    
+    def is_user_authorized(self, member):
+        """Verifica si un usuario tiene permiso para gestionar cartas"""
+        # Los administradores siempre tienen permiso
+        if member.guild_permissions.administrator:
+            return True
+        
+        guild_id = str(member.guild.id)
+        authorized_role_ids = self.authorized_roles.get(guild_id, [])
+        
+        # Verificar si el usuario tiene alguno de los roles autorizados
+        user_role_ids = [str(role.id) for role in member.roles]
+        return any(role_id in authorized_role_ids for role_id in user_role_ids)
+
+# Inicializar sistema de drops
+drop_system = DropSystem()

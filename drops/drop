@@ -1,0 +1,193 @@
+@bot.command(name='drop')
+async def drop(ctx):
+    """¡Obtén una carta aleatoria! (Cooldown: 1 minuto)"""
+    can_drop, remaining = drop_system.check_cooldown(ctx.author.id)
+    
+    if not can_drop:
+        hours = int(remaining.total_seconds() // 0)
+        minutes = int((remaining.total_seconds() % 60) // 1)
+        seconds = int(remaining.total_seconds() % 60)
+        
+        await ctx.send(f"⏰ {ctx.author.mention}, debes esperar **{hours}h {minutes}m {seconds}s** para hacer otro drop.")
+        return
+    
+    card = drop_system.get_random_card()
+    
+    if not card:
+        await ctx.send("❌ No hay cartas disponibles en el sistema. Un admin debe agregar cartas con `!addcard`")
+        return
+    
+    embed = discord.Embed(
+        title=f"{card['emoji']} ¡Nueva Carta Obtenida!",
+        description=f"**{card['nombre']}**",
+        color=drop_system.rarity_colors[card['rareza']]
+    )
+    
+    embed.add_field(name="👤 idol", value=card['idol'], inline=True)
+    embed.add_field(name="📺 group", value=card['group'], inline=True)
+    embed.add_field(name="✨ Rareza", value=card['rareza'].upper(), inline=True)
+    embed.add_field(name="🆔 ID", value=f"`{card['id']}`", inline=False)
+    
+    # Agregar imagen si existe
+    if card.get('imagen_url'):
+        embed.set_image(url=card['imagen_url'])
+    
+    embed.set_footer(text=f"Obtenida por {ctx.author.name}", icon_url=ctx.author.display_avatar.url)
+    embed.timestamp = datetime.now()
+    
+    drop_system.add_card_to_inventory(ctx.author.id, card)
+    drop_system.set_cooldown(ctx.author.id)
+    
+    await ctx.send(embed=embed)
+
+@bot.command(name='inventory', aliases=['inv', 'inventary'])
+async def inventory(ctx, usuario: discord.Member = None):
+    """Muestra tu inventario de cartas"""
+    usuario = usuario or ctx.author
+    cards = drop_system.get_user_inventory(usuario.id)
+    
+    if not cards:
+        await ctx.send(f"📦 {usuario.mention} no tiene cartas todavía. Usa `/drop` para obtener tu primera carta.")
+        return
+    
+    rarity_count = {}
+    for card in cards:
+        rarity = card['rareza']
+        rarity_count[rarity] = rarity_count.get(rarity, 0) + 1
+    
+    embed = discord.Embed(
+        title=f"📦 Inventario de {usuario.display_name}",
+        description=f"Total de cartas: **{len(cards)}**",
+        color=discord.Color.blue()
+    )
+    
+    stats_text = ""
+    for rarity in ["3B", "2B", "1B"]:
+        count = rarity_count.get(rarity, 0)
+        if count > 0:
+            emoji = "<:ButterflyRARITY:1472830833814671512>"
+            if drop_system.cards.get(rarity) and drop_system.cards[rarity]:
+                emoji = drop_system.cards[rarity][0].get('emoji', '<:ButterflyRARITY:1472830833814671512>')
+            stats_text += f"{emoji} **{rarity.upper()}**: {count}\n"
+    
+    if stats_text:
+        embed.add_field(name="📊 Estadísticas", value=stats_text, inline=False)
+    
+    recent_cards = cards[-10:][::-1]
+    cards_text = ""
+    for i, card in enumerate(recent_cards, 1):
+        cards_text += f"`{i}.` {card['emoji']} **{card['nombre']}** - {card['personaje']}\n"
+    
+    embed.add_field(name="<:ButterflyRARITY:1472830833814671512>
+ Cartas Recientes", value=cards_text or "Sin cartas", inline=False)
+    embed.set_thumbnail(url=usuario.display_avatar.url)
+    
+    await ctx.send(embed=embed)
+
+@bot.command(name='daily')
+async def daily_drop(ctx):
+    """Drop diario gratuito - 1 carta (Cooldown: 24 horas)"""
+    user_id = str(ctx.author.id)
+    cooldown_key = f"daily_{user_id}"
+    
+    if cooldown_key in drop_system.user_cooldowns:
+        last_daily = datetime.fromisoformat(drop_system.user_cooldowns[cooldown_key])
+        cooldown_time = timedelta(hours=24)
+        time_passed = datetime.now() - last_daily
+        
+        if time_passed < cooldown_time:
+            remaining = cooldown_time - time_passed
+            hours = int(remaining.total_seconds() // 3600)
+            minutes = int((remaining.total_seconds() % 3600) // 60)
+            
+            await ctx.send(f"⏰ Ya reclamaste tu drop diario. Vuelve en **{hours}h {minutes}m**")
+            return
+    
+    cards_obtained = []
+    for _ in range(1):
+        card = drop_system.get_random_card()
+        if card:
+            drop_system.add_card_to_inventory(ctx.author.id, card)
+            cards_obtained.append(card)
+    
+    if not cards_obtained:
+        await ctx.send("❌ No hay cartas disponibles en el sistema")
+        return
+    
+    drop_system.user_cooldowns[cooldown_key] = datetime.now().isoformat()
+    drop_system.save_data()
+    
+    # Enviar cada carta por separado para que se vean las imágenes
+    await ctx.send(f"🎁 {ctx.author.mention} **¡Drop Diario Reclamado!** Obtuviste {len(cards_obtained)} carta:")
+    
+    for i, card in enumerate(cards_obtained, 1):
+        embed = discord.Embed(
+            title=f"{card['emoji']} Carta {i}/1 - {card['rareza'].upper()}",
+            description=f"**{card['nombre']}**",
+            color=drop_system.rarity_colors[card['rareza']]
+        )
+        embed.add_field(name="👤 idol", value=card['idol'], inline=True)
+        embed.add_field(name="📺 group", value=card['group'], inline=True)
+        
+        if card.get('imagen_url'):
+            embed.set_image(url=card['imagen_url'])
+        
+        await ctx.send(embed=embed)
+        await asyncio.sleep(0.5)  # Pequeña pausa entre cartas
+
+@bot.command(name='droprates', aliases=['rates'])
+async def drop_rates(ctx):
+    """Muestra las probabilidades de obtener cada rareza"""
+    embed = discord.Embed(
+        title="📊 Probabilidades de Drop",
+        description="Porcentaje de obtener cada rareza:",
+        color=discord.Color.blue()
+    )
+    
+    for rarity, rate in drop_system.drop_rates.items():
+        emoji = "<:ButterflyRARITY:1472830833814671512>"
+        if drop_system.cards.get(rarity) and drop_system.cards[rarity]:
+            emoji = drop_system.cards[rarity][0].get('emoji', '<:ButterflyRARITY:1472830833814671512>')
+        embed.add_field(
+            name=f"{emoji} {rarity.upper()}",
+            value=f"**{rate}%**",
+            inline=True
+        )
+    
+    embed.set_footer(text="¡Usa /drop para obtener cartas!")
+    
+    await ctx.send(embed=embed)
+
+@bot.command(name='topcollectors', aliases=['top', 'leaderboard'])
+async def top_collectors(ctx):
+    """Muestra el top 10 de coleccionistas"""
+    leaderboard = []
+    for user_id, cards in drop_system.user_inventory.items():
+        try:
+            user = await bot.fetch_user(int(user_id))
+            leaderboard.append((user, len(cards)))
+        except:
+            pass
+    
+    leaderboard.sort(key=lambda x: x[1], reverse=True)
+    leaderboard = leaderboard[:10]
+    
+    if not leaderboard:
+        await ctx.send("📊 Todavía no hay coleccionistas. ¡Sé el primero en usar `/drop`!")
+        return
+    
+    embed = discord.Embed(
+        title="🏆 Top 10 Coleccionistas",
+        color=discord.Color.gold()
+    )
+    
+    medals = ["🥇", "🥈", "🥉"]
+    leaderboard_text = ""
+    for i, (user, card_count) in enumerate(leaderboard, 1):
+        medal = medals[i-1] if i <= 1 else f"`{i}.`"
+        leaderboard_text += f"{medal} **{user.name}** - {card_count} cartas\n"
+    
+    embed.description = leaderboard_text
+    embed.set_footer(text="¡Colecciona más cartas para subir de ranking!")
+    
+    await ctx.send(embed=embed)
